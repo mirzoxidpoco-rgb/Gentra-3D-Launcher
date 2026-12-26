@@ -2,8 +2,6 @@ package uz.gentra.launcher
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothAdapter
-import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
@@ -27,11 +25,7 @@ import android.util.Base64
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.webkit.JavascriptInterface
-import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
-import android.webkit.WebView
+import android.webkit.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import org.json.JSONArray
@@ -39,17 +33,14 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.Locale
-import java.util.UUID
+import java.util.*
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitListener {
-
     private lateinit var webView: WebView
     private var locationManager: LocationManager? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-
     private var btSocket: BluetoothSocket? = null
     private var obdRunning = false
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -57,42 +48,34 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hideSystemUI()
-
-        webView = WebView(this)
-        setContentView(webView)
-
-        setupWebView()
-        requestAllPermissions()
-        tts = TextToSpeech(this, this)
-
-        webView.loadUrl("file:///android_asset/index.html")
-
-        Handler(Looper.getMainLooper()).postDelayed({
-            autoConnectSavedObd()
-            triggerAutoMusicOnBoot()
-        }, 3500)
-    }
-
-    private fun hideSystemUI() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_FULLSCREEN or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         )
+        webView = WebView(this)
+        setContentView(webView)
+        setupWebView()
+        requestAllPermissions()
+        tts = TextToSpeech(this, this)
+        webView.loadUrl("file:///android_asset/index.html")
+        Handler(Looper.getMainLooper()).postDelayed({
+            autoConnectSavedObd()
+            triggerAutoMusicOnBoot()
+        }, 3500)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
-        val s = webView.settings
-        s.javaScriptEnabled = true
-        s.domStorageEnabled = true
-        s.allowFileAccess = true
-        s.allowContentAccess = true
-        s.mediaPlaybackRequiresUserGesture = false
-        s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+        }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 request.grant(request.resources)
@@ -121,15 +104,13 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
             locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
             locationManager?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1500L, 2f, this)
             locationManager?.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 5f, this)
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     }
 
     override fun onLocationChanged(location: Location) {
         val speedKmh = (location.speed * 3.6f).toInt()
         val lat = location.latitude
         val lon = location.longitude
-
         thread {
             var addressText = ""
             try {
@@ -138,19 +119,13 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
                 val list = geocoder.getFromLocation(lat, lon, 1)
                 if (!list.isNullOrEmpty()) {
                     val a = list[0]
-                    val parts = listOfNotNull(a.adminArea, a.subAdminArea, a.subLocality, a.thoroughfare)
-                        .distinct()
-                    addressText = parts.joinToString(", ")
+                    addressText = listOfNotNull(a.adminArea, a.subAdminArea, a.subLocality, a.thoroughfare)
+                        .distinct().joinToString(", ")
                 }
-            } catch (_: Exception) {
-            }
-
+            } catch (_: Exception) {}
             runOnUiThread {
                 val safeAddr = addressText.replace("'", "\\'")
-                webView.evaluateJavascript(
-                    "if(window.onGpsUpdate) window.onGpsUpdate($lat, $lon, $speedKmh, '$safeAddr');",
-                    null
-                )
+                webView.evaluateJavascript("if(window.onGpsUpdate) window.onGpsUpdate($lat, $lon, $speedKmh, '$safeAddr');", null)
             }
         }
     }
@@ -166,28 +141,20 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
     }
 
     private fun autoConnectSavedObd() {
-        val prefs = getSharedPreferences("gentra_prefs", Context.MODE_PRIVATE)
-        val savedMac = prefs.getString("obd_mac", null)
-        if (!savedMac.isNullOrEmpty()) {
-            connectToObdDevice(savedMac)
-        }
+        val savedMac = getSharedPreferences("gentra_prefs", Context.MODE_PRIVATE).getString("obd_mac", null)
+        if (!savedMac.isNullOrEmpty()) connectToObdDevice(savedMac)
     }
 
     private fun triggerAutoMusicOnBoot() {
         val prefs = getSharedPreferences("gentra_prefs", Context.MODE_PRIVATE)
-        val autoPlay = prefs.getBoolean("auto_music", false)
-        val pkg = prefs.getString("music_pkg", "") ?: ""
-        if (autoPlay) {
+        if (prefs.getBoolean("auto_music", false)) {
+            val pkg = prefs.getString("music_pkg", "") ?: ""
             if (pkg.isNotEmpty() && pkg != "bt_music") {
                 try {
-                    val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
-                    if (launchIntent != null) startActivity(launchIntent)
-                } catch (_: Exception) {
-                }
+                    packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it) }
+                } catch (_: Exception) {}
             }
-            Handler(Looper.getMainLooper()).postDelayed({
-                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
-            }, 2000)
+            Handler(Looper.getMainLooper()).postDelayed({ sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY) }, 2000)
         }
     }
 
@@ -200,45 +167,29 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
     @SuppressLint("MissingPermission")
     private fun connectToObdDevice(mac: String) {
         obdRunning = false
-        try {
-            btSocket?.close()
-        } catch (_: Exception) {
-        }
-
+        try { btSocket?.close() } catch (_: Exception) {}
         thread {
             try {
                 val bm = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-                val adapter: BluetoothAdapter? = bm.adapter
-                val device: BluetoothDevice = adapter?.getRemoteDevice(mac) ?: return@thread
+                val device = bm.adapter?.getRemoteDevice(mac) ?: return@thread
                 val socket = device.createRfcommSocketToServiceRecord(sppUuid)
                 socket.connect()
                 btSocket = socket
                 obdRunning = true
-
-                getSharedPreferences("gentra_prefs", Context.MODE_PRIVATE)
-                    .edit().putString("obd_mac", mac).apply()
-
+                getSharedPreferences("gentra_prefs", Context.MODE_PRIVATE).edit().putString("obd_mac", mac).apply()
                 val devName = (device.name ?: "OBDII").replace("'", "")
                 runOnUiThread {
                     webView.evaluateJavascript("if(window.onObdStatus) window.onObdStatus(true, '$devName');", null)
                 }
-
-                val outS: OutputStream = socket.outputStream
-                val inS: InputStream = socket.inputStream
+                val outS = socket.outputStream
+                val inS = socket.inputStream
                 sendObdCmd(outS, inS, "ATZ")
                 sendObdCmd(outS, inS, "ATE0")
                 sendObdCmd(outS, inS, "ATSP0")
-
                 while (obdRunning) {
-                    val voltRaw = sendObdCmd(outS, inS, "ATRV")
-                    val volt = Regex("""(\d+\.\d+)""").find(voltRaw)?.value ?: "14.1"
-
-                    val tempHex = sendObdCmd(outS, inS, "0105")
-                    val tempC = parseCoolant(tempHex)
-
-                    val spdHex = sendObdCmd(outS, inS, "010D")
-                    val spd = parseSpeed(spdHex)
-
+                    val volt = Regex("""(\d+\.\d+)""").find(sendObdCmd(outS, inS, "ATRV"))?.value ?: "14.1"
+                    val tempC = parseHexPid(sendObdCmd(outS, inS, "0105"), "4105", -40)
+                    val spd = parseHexPid(sendObdCmd(outS, inS, "010D"), "410D", 0)
                     runOnUiThread {
                         webView.evaluateJavascript("if(window.onObdData) window.onObdData('$volt', $tempC, $spd);", null)
                     }
@@ -246,9 +197,7 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
                 }
             } catch (_: Exception) {
                 obdRunning = false
-                runOnUiThread {
-                    webView.evaluateJavascript("if(window.onObdStatus) window.onObdStatus(false, '');", null)
-                }
+                runOnUiThread { webView.evaluateJavascript("if(window.onObdStatus) window.onObdStatus(false, '');", null) }
             }
         }
     }
@@ -263,13 +212,36 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
                 val c = inS.read().toChar()
                 if (c == '>') break
                 sb.append(c)
-            } else {
-                Thread.sleep(20)
-            }
+            } else Thread.sleep(20)
         }
         return sb.toString().trim()
     }
 
-    private fun parseCoolant(raw: String): Int {
+    private fun parseHexPid(raw: String, prefix: String, offset: Int): Int {
         val clean = raw.replace(" ", "")
-        val idx = clean.indexOf("4105")
+        val idx = clean.indexOf(prefix)
+        if (idx != -1 && clean.length >= idx + 6) {
+            val v = clean.substring(idx + 4, idx + 6).toIntOrNull(16) ?: return -1
+            return v + offset
+        }
+        return -1
+    }
+
+    private fun drawableToBase64(drawable: Drawable): String {
+        val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            Bitmap.createScaledBitmap(drawable.bitmap, 72, 72, true)
+        } else {
+            Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888).also {
+                val c = Canvas(it)
+                drawable.setBounds(0, 0, 72, 72)
+                drawable.draw(c)
+            }
+        }
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 85, out)
+        return "data:image/png;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {}
+
