@@ -8,7 +8,6 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -22,12 +21,17 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.util.Base64
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
-import android.webkit.*
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import org.json.JSONArray
@@ -35,7 +39,8 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.*
+import java.util.Locale
+import java.util.UUID
 import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitListener {
@@ -116,7 +121,8 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
             locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
             locationManager?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1500L, 2f, this)
             locationManager?.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 5f, this)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 
     override fun onLocationChanged(location: Location) {
@@ -136,7 +142,8 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
                         .distinct()
                     addressText = parts.joinToString(", ")
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
 
             runOnUiThread {
                 val safeAddr = addressText.replace("'", "\\'")
@@ -175,7 +182,8 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
                 try {
                     val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
                     if (launchIntent != null) startActivity(launchIntent)
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                }
             }
             Handler(Looper.getMainLooper()).postDelayed({
                 sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
@@ -192,7 +200,10 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
     @SuppressLint("MissingPermission")
     private fun connectToObdDevice(mac: String) {
         obdRunning = false
-        try { btSocket?.close() } catch (_: Exception) {}
+        try {
+            btSocket?.close()
+        } catch (_: Exception) {
+        }
 
         thread {
             try {
@@ -207,8 +218,9 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
                 getSharedPreferences("gentra_prefs", Context.MODE_PRIVATE)
                     .edit().putString("obd_mac", mac).apply()
 
+                val devName = (device.name ?: "OBDII").replace("'", "")
                 runOnUiThread {
-                    webView.evaluateJavascript("if(window.onObdStatus) window.onObdStatus(true, '${device.name}');", null)
+                    webView.evaluateJavascript("if(window.onObdStatus) window.onObdStatus(true, '$devName');", null)
                 }
 
                 val outS: OutputStream = socket.outputStream
@@ -261,12 +273,3 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
     private fun parseCoolant(raw: String): Int {
         val clean = raw.replace(" ", "")
         val idx = clean.indexOf("4105")
-        if (idx != -1 && clean.length >= idx + 6) {
-            val hex = clean.substring(idx + 4, idx + 6)
-            return (hex.toIntOrNull(16) ?: 129) - 40
-        }
-        return -1
-    }
-
-    private fun parseSpeed(raw: String): Int {
-        val clean = raw.replace(" ", "")
