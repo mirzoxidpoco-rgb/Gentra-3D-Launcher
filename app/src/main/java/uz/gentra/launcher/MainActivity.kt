@@ -245,3 +245,72 @@ class MainActivity : AppCompatActivity(), LocationListener, TextToSpeech.OnInitL
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {}
 
+    inner class AndroidBridge {
+        @JavascriptInterface
+        fun speak(text: String) {
+            if (ttsReady) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "gentra_tts")
+        }
+
+        @JavascriptInterface
+        fun mediaControl(action: String) {
+            when (action) {
+                "play_pause" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                "next" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+                "prev" -> sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            }
+        }
+
+        @JavascriptInterface
+        fun setAutoMusic(enabled: Boolean, pkg: String) {
+            getSharedPreferences("gentra_prefs", Context.MODE_PRIVATE).edit()
+                .putBoolean("auto_music", enabled).putString("music_pkg", pkg).apply()
+        }
+
+        @JavascriptInterface
+        fun launchApp(packageName: String) {
+            try {
+                if (packageName == "settings") {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                    return
+                }
+                packageManager.getLaunchIntentForPackage(packageName)?.let { startActivity(it) }
+            } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface
+        fun getInstalledApps(): String {
+            val arr = JSONArray()
+            val pm = packageManager
+            val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }, 0)
+            for (info in apps) {
+                val pkg = info.activityInfo.packageName
+                if (pkg == packageName) continue
+                arr.put(JSONObject().apply {
+                    put("name", info.loadLabel(pm).toString())
+                    put("pkg", pkg)
+                    put("icon", drawableToBase64(info.loadIcon(pm)))
+                })
+            }
+            return arr.toString()
+        }
+
+        @SuppressLint("MissingPermission")
+        @JavascriptInterface
+        fun getPairedBluetooth(): String {
+            val arr = JSONArray()
+            try {
+                val bm = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+                bm.adapter?.bondedDevices?.forEach { d ->
+                    arr.put(JSONObject().apply {
+                        put("name", d.name ?: "Unknown")
+                        put("mac", d.address)
+                    })
+                }
+            } catch (_: Exception) {}
+            return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun connectObd(mac: String) { connectToObdDevice(mac) }
+    }
+}
